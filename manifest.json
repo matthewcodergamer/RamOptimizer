@@ -3,7 +3,7 @@
   "name": "RamOptimizer",
   "version": "1.0.0",
   "description": "Keeps Chrome responsive by watching memory pressure and safely unloading inactive tabs.",
-  "minimum_chrome_version": "120",
+  "minimum_chrome_version": "121",
   "permissions": [
     "tabs",
     "storage",

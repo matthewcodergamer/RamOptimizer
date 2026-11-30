@@ -44,7 +44,17 @@ Pushing a Git tag such as `v1.0.0` runs the same validation and automatically cr
 5. Select the repository folder containing `manifest.json`.
 6. Pin **RamOptimizer** from Chrome's Extensions menu.
 
-The extension is designed to work directly from the repository; there is no build command.
+The extension is designed to work directly from the repository; there is no build command. It requires Chrome 121 or newer, because inactive-tab age comes from `Tab.lastAccessed`.
+
+## Development
+
+Run the dependency-free regression suite with:
+
+```sh
+npm test
+```
+
+The tests use Node.js's built-in test runner (Node 20+) and load the real service worker with a mocked Chrome API.
 
 ## Modes
 
@@ -76,7 +86,7 @@ RamOptimizer has no host permissions and does not inject scripts into websites.
 
 ## Safety model
 
-A tab is excluded from optimization when it is active, pinned, audible, currently loading, already discarded, marked non-discardable by Chrome, not an HTTP(S) page, or matches a protected hostname. Tab state can change between scoring and discard, so every discard is also wrapped defensively and failed candidates are skipped.
+A tab is excluded from optimization when it is active, pinned, audible, currently loading, already discarded, marked non-discardable by Chrome, not an HTTP(S) page, or matches a protected hostname. Tab state can change between scoring and discard, so each candidate is re-read immediately before unloading and failed candidates are skipped.
 
 ## Next useful additions
 

@@ -57,15 +57,28 @@ async function getSettings() {
   return normalizeSettings(stored[STORAGE_KEY]);
 }
 
-async function setSettings(next) {
-  const normalized = normalizeSettings(next);
-  await chrome.storage.local.set({ [STORAGE_KEY]: normalized });
-  return normalized;
+let settingsWriteChain = Promise.resolve();
+
+// Serialize read-modify-write updates so concurrent actions cannot overwrite
+// each other with a stale settings or statistics snapshot.
+function updateSettings(mutator) {
+  const operation = settingsWriteChain.then(async () => {
+    const current = await getSettings();
+    const next = normalizeSettings(await mutator(current));
+    await chrome.storage.local.set({ [STORAGE_KEY]: next });
+    return next;
+  });
+
+  settingsWriteChain = operation.then(
+    () => undefined,
+    () => undefined
+  );
+
+  return operation;
 }
 
 async function patchSettings(patch) {
-  const current = await getSettings();
-  return setSettings({ ...current, ...patch });
+  return updateSettings((current) => ({ ...current, ...patch }));
 }
 
 function normalizeHost(input) {
@@ -209,18 +222,37 @@ function chooseDiscardCount(memory, mode, manual, candidateCount) {
   return Math.min(Math.max(1, desired), mode.maxPerCycle, candidateCount);
 }
 
-async function discardCandidates(candidates, count) {
+let operationChain = Promise.resolve();
+
+// Tab scans and discards are multi-step. Running two cycles at once makes both
+// act on the same stale tab list, so queue every destructive operation.
+function runExclusive(operation) {
+  const result = operationChain.then(operation, operation);
+  operationChain = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+}
+
+async function discardCandidates(candidates, count, settings) {
   const discarded = [];
 
   for (const candidate of candidates.slice(0, count)) {
     try {
-      const result = await chrome.tabs.discard(candidate.tab.id);
+      // Re-read the tab immediately before unloading it. A tab can become
+      // audible, pinned, active, or navigate to a protected host while the
+      // scan is running, and the discard API does not re-check those states.
+      const tab = await chrome.tabs.get(candidate.tab.id);
+      if (isNeverDiscard(tab, settings)) continue;
+
+      const result = await chrome.tabs.discard(tab.id);
       if (result?.discarded) {
         discarded.push({
-          id: candidate.tab.id,
-          title: candidate.tab.title || 'Inactive tab',
-          host: hostFromUrl(candidate.tab.url || ''),
-          ageMinutes: candidate.ageMinutes
+          id: tab.id,
+          title: tab.title || 'Inactive tab',
+          host: hostFromUrl(tab.url || ''),
+          ageMinutes: Math.round(ageMinutes(tab))
         });
       }
     } catch (_) {
@@ -231,7 +263,26 @@ async function discardCandidates(candidates, count) {
   return discarded;
 }
 
-async function runOptimization({ manual = false, reason = 'automatic' } = {}) {
+async function recordOptimization({ manual, discarded, result }) {
+  // Re-read settings at write time. The user may have changed the mode, added
+  // a protected site, or reset stats while this cycle was scanning tabs.
+  return updateSettings((current) => ({
+    ...current,
+    stats: {
+      ...current.stats,
+      cycles: current.stats.cycles + (manual ? 0 : 1),
+      manualRuns: current.stats.manualRuns + (manual ? 1 : 0),
+      tabsDiscarded: current.stats.tabsDiscarded + discarded
+    },
+    lastResult: result
+  }));
+}
+
+async function runOptimization(options = {}) {
+  return runExclusive(() => optimizeNow(options));
+}
+
+async function optimizeNow({ manual = false, reason = 'automatic' } = {}) {
   const settings = await getSettings();
   const memory = await getMemorySnapshot();
   const mode = MODES[settings.mode];
@@ -254,20 +305,11 @@ async function runOptimization({ manual = false, reason = 'automatic' } = {}) {
         : 'No safe inactive tabs are old enough to unload.'
     };
 
-    await setSettings({
-      ...settings,
-      stats: {
-        ...settings.stats,
-        cycles: settings.stats.cycles + (manual ? 0 : 1),
-        manualRuns: settings.stats.manualRuns + (manual ? 1 : 0)
-      },
-      lastResult: result
-    });
-
+    await recordOptimization({ manual, discarded: 0, result });
     return { ok: true, memory, discarded: [], result };
   }
 
-  const discarded = await discardCandidates(candidates, discardCount);
+  const discarded = await discardCandidates(candidates, discardCount, settings);
   const result = {
     timestamp: Date.now(),
     reason,
@@ -278,21 +320,15 @@ async function runOptimization({ manual = false, reason = 'automatic' } = {}) {
       : 'Chrome kept all candidate tabs active.'
   };
 
-  await setSettings({
-    ...settings,
-    stats: {
-      ...settings.stats,
-      cycles: settings.stats.cycles + (manual ? 0 : 1),
-      manualRuns: settings.stats.manualRuns + (manual ? 1 : 0),
-      tabsDiscarded: settings.stats.tabsDiscarded + discarded.length
-    },
-    lastResult: result
-  });
-
+  await recordOptimization({ manual, discarded: discarded.length, result });
   return { ok: true, memory, discarded, result };
 }
 
 async function sleepDuplicateTabs() {
+  return runExclusive(sleepDuplicateTabsNow);
+}
+
+async function sleepDuplicateTabsNow() {
   const settings = await getSettings();
   const tabs = await chrome.tabs.query({});
   const buckets = new Map();
@@ -330,12 +366,11 @@ async function sleepDuplicateTabs() {
   }
 
   if (discarded.length) {
-    const refreshed = await getSettings();
-    await setSettings({
-      ...refreshed,
+    await updateSettings((current) => ({
+      ...current,
       stats: {
-        ...refreshed.stats,
-        tabsDiscarded: refreshed.stats.tabsDiscarded + discarded.length
+        ...current.stats,
+        tabsDiscarded: current.stats.tabsDiscarded + discarded.length
       },
       lastResult: {
         timestamp: Date.now(),
@@ -343,7 +378,7 @@ async function sleepDuplicateTabs() {
         discarded: discarded.length,
         message: `${discarded.length} duplicate ${discarded.length === 1 ? 'tab was' : 'tabs were'} unloaded.`
       }
-    });
+    }));
   }
 
   return { ok: true, discarded: discarded.length };
@@ -395,8 +430,7 @@ async function setBadgeFromMemory() {
 }
 
 async function ensureInitialized() {
-  const current = await getSettings();
-  await setSettings(current);
+  await updateSettings((current) => current);
   await chrome.alarms.create(ALARM_NAME, { periodInMinutes: 2 });
   await setBadgeFromMemory();
 }
@@ -451,32 +485,38 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       case 'PROTECT_HOST': {
         const host = normalizeHost(message.host);
         if (!host) throw new Error('Enter a valid website hostname.');
-        const settings = await getSettings();
-        const protectedHosts = [...new Set([...settings.protectedHosts, host])].sort();
-        return { ok: true, settings: await patchSettings({ protectedHosts }) };
+        return {
+          ok: true,
+          settings: await updateSettings((current) => ({
+            ...current,
+            protectedHosts: [...new Set([...current.protectedHosts, host])].sort()
+          }))
+        };
       }
 
       case 'UNPROTECT_HOST': {
         const host = normalizeHost(message.host);
-        const settings = await getSettings();
-        const protectedHosts = settings.protectedHosts.filter((saved) => saved !== host);
-        return { ok: true, settings: await patchSettings({ protectedHosts }) };
+        return {
+          ok: true,
+          settings: await updateSettings((current) => ({
+            ...current,
+            protectedHosts: current.protectedHosts.filter((saved) => saved !== host)
+          }))
+        };
       }
 
       case 'SLEEP_DUPLICATES':
         return await sleepDuplicateTabs();
 
-      case 'RESET_STATS': {
-        const settings = await getSettings();
+      case 'RESET_STATS':
         return {
           ok: true,
-          settings: await setSettings({
-            ...settings,
+          settings: await updateSettings((current) => ({
+            ...current,
             stats: { ...DEFAULTS.stats },
             lastResult: null
-          })
+          }))
         };
-      }
 
       default:
         return { ok: false, error: 'Unknown request.' };
