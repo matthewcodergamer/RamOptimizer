@@ -235,16 +235,27 @@ function runExclusive(operation) {
   return result;
 }
 
-async function discardCandidates(candidates, count, settings) {
+async function discardCandidates(candidates, count, { manual = false, usedPercent = 0 } = {}) {
   const discarded = [];
 
   for (const candidate of candidates.slice(0, count)) {
     try {
-      // Re-read the tab immediately before unloading it. A tab can become
-      // audible, pinned, active, or navigate to a protected host while the
-      // scan is running, and the discard API does not re-check those states.
+      // Re-read the tab and settings immediately before unloading it. A tab can
+      // become audible, pinned, active, navigate to a protected host, or be used
+      // while the scan runs, and settings can change mid-run. The tabs API only
+      // promises to refuse active and already-discarded tabs, so every safety
+      // condition is verified again here.
       const tab = await chrome.tabs.get(candidate.tab.id);
-      if (isNeverDiscard(tab, settings)) continue;
+      const liveSettings = await getSettings();
+      const liveMode = MODES[liveSettings.mode];
+
+      if (!manual && (!liveSettings.enabled || usedPercent < liveMode.triggerPercent)) break;
+      if (isNeverDiscard(tab, liveSettings)) continue;
+
+      const minimumAge = manual
+        ? Math.min(liveMode.minimumAgeMinutes, 30)
+        : liveMode.minimumAgeMinutes;
+      if (ageMinutes(tab) < minimumAge) continue;
 
       const result = await chrome.tabs.discard(tab.id);
       if (result?.discarded) {
@@ -309,7 +320,10 @@ async function optimizeNow({ manual = false, reason = 'automatic' } = {}) {
     return { ok: true, memory, discarded: [], result };
   }
 
-  const discarded = await discardCandidates(candidates, discardCount, settings);
+  const discarded = await discardCandidates(candidates, discardCount, {
+    manual,
+    usedPercent: memory.usedPercent
+  });
   const result = {
     timestamp: Date.now(),
     reason,
@@ -342,7 +356,7 @@ async function sleepDuplicateTabsNow() {
     buckets.get(tab.url).push(tab);
   }
 
-  const toDiscard = [];
+  const plans = [];
   for (const bucket of buckets.values()) {
     if (bucket.length < 2) continue;
 
@@ -353,35 +367,63 @@ async function sleepDuplicateTabsNow() {
       return Number(b.lastAccessed || 0) - Number(a.lastAccessed || 0);
     });
 
-    const [, ...duplicates] = bucket;
-    toDiscard.push(...duplicates.filter((tab) => !isNeverDiscard(tab, settings)));
+    const [keeper, ...rest] = bucket;
+    const duplicates = rest
+      .filter((tab) => !isNeverDiscard(tab, settings))
+      .map((tab) => ({ id: tab.id, url: tab.url }));
+    if (duplicates.length) {
+      plans.push({ keeperId: keeper.id, url: keeper.url, duplicates });
+    }
   }
 
-  const discarded = [];
-  for (const tab of toDiscard) {
-    try {
-      const result = await chrome.tabs.discard(tab.id);
-      if (result?.discarded) discarded.push(tab.id);
-    } catch (_) {}
+  let discarded = 0;
+  for (const plan of plans) {
+    let keeperId = plan.keeperId;
+
+    for (const duplicate of plan.duplicates) {
+      try {
+        // Settings and tab state can change while earlier duplicates are being
+        // unloaded, so re-check both for every candidate.
+        const liveSettings = await getSettings();
+        const tab = await chrome.tabs.get(duplicate.id);
+        if (!tab.url || tab.url !== plan.url) continue;
+        if (isNeverDiscard(tab, liveSettings)) continue;
+
+        // Keep at least one loaded copy of the URL. If the original keeper
+        // closed or navigated away, this candidate becomes the new keeper.
+        let keeperAlive = false;
+        try {
+          const keeper = await chrome.tabs.get(keeperId);
+          keeperAlive = keeper.url === plan.url && !keeper.discarded;
+        } catch (_) {}
+        if (!keeperAlive) {
+          keeperId = tab.id;
+          continue;
+        }
+
+        const result = await chrome.tabs.discard(tab.id);
+        if (result?.discarded) discarded += 1;
+      } catch (_) {}
+    }
   }
 
-  if (discarded.length) {
+  if (discarded) {
     await updateSettings((current) => ({
       ...current,
       stats: {
         ...current.stats,
-        tabsDiscarded: current.stats.tabsDiscarded + discarded.length
+        tabsDiscarded: current.stats.tabsDiscarded + discarded
       },
       lastResult: {
         timestamp: Date.now(),
         reason: 'duplicates',
-        discarded: discarded.length,
-        message: `${discarded.length} duplicate ${discarded.length === 1 ? 'tab was' : 'tabs were'} unloaded.`
+        discarded,
+        message: `${discarded} duplicate ${discarded === 1 ? 'tab was' : 'tabs were'} unloaded.`
       }
     }));
   }
 
-  return { ok: true, discarded: discarded.length };
+  return { ok: true, discarded };
 }
 
 async function getDashboard() {

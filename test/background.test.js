@@ -369,6 +369,116 @@ test('concurrent protection requests both survive', async () => {
   assert.deepEqual(dashboard.data.settings.protectedHosts, ['alpha.test', 'beta.test']);
 });
 
+test('a tab used again after scoring is not discarded', async () => {
+  const target = makeTab({
+    id: 1,
+    url: 'https://reused.test/',
+    lastAccessed: Date.now() - 3 * 60 * MINUTE
+  });
+  const harness = createHarness({
+    tabs: [target],
+    settings: { mode: 'smart' },
+    onGet: (id) => {
+      if (id === 1) target.lastAccessed = Date.now();
+    }
+  });
+
+  const response = await harness.send({ type: 'RUN_OPTIMIZATION' });
+  assert.equal(response.ok, true);
+  assert.equal(response.discarded.length, 0);
+  assert.deepEqual(harness.discardCalls, []);
+});
+
+test('protecting a site during a run skips its later candidates', async () => {
+  const gate = createGate();
+  let markDiscardStarted;
+  const discardStarted = new Promise((resolve) => {
+    markDiscardStarted = resolve;
+  });
+
+  const tabs = [
+    makeTab({ id: 1, url: 'https://first.test/', lastAccessed: Date.now() - 4 * 60 * MINUTE }),
+    makeTab({ id: 2, url: 'https://second.test/', lastAccessed: Date.now() - 3 * 60 * MINUTE })
+  ];
+  const harness = createHarness({
+    tabs,
+    settings: { mode: 'smart', protectedHosts: [] },
+    discardGate: gate,
+    onDiscard: (id) => {
+      if (id === 1) markDiscardStarted();
+    }
+  });
+
+  const run = harness.send({ type: 'RUN_OPTIMIZATION' });
+  await discardStarted;
+  const protect = await harness.send({ type: 'PROTECT_HOST', host: 'second.test' });
+  assert.equal(protect.ok, true);
+  gate.release();
+
+  const result = await run;
+  assert.equal(result.discarded.length, 1);
+  assert.deepEqual(harness.discardCalls, [1]);
+
+  const dashboard = await harness.send({ type: 'GET_DASHBOARD' });
+  assert.deepEqual(dashboard.data.settings.protectedHosts, ['second.test']);
+});
+
+test('duplicate cleanup rechecks protection before each discard', async () => {
+  const now = Date.now();
+  const gate = createGate();
+  let markDiscardStarted;
+  const discardStarted = new Promise((resolve) => {
+    markDiscardStarted = resolve;
+  });
+
+  const tabs = [
+    makeTab({ id: 1, url: 'https://dup.test/', lastAccessed: now - 1 * MINUTE }),
+    makeTab({ id: 2, url: 'https://dup.test/', lastAccessed: now - 2 * MINUTE }),
+    makeTab({ id: 3, url: 'https://dup.test/', lastAccessed: now - 3 * MINUTE })
+  ];
+  const harness = createHarness({
+    tabs,
+    settings: { mode: 'smart', protectedHosts: [] },
+    discardGate: gate,
+    onDiscard: (id) => {
+      if (id === 2) markDiscardStarted();
+    }
+  });
+
+  const run = harness.send({ type: 'SLEEP_DUPLICATES' });
+  await discardStarted;
+  const protect = await harness.send({ type: 'PROTECT_HOST', host: 'dup.test' });
+  assert.equal(protect.ok, true);
+  gate.release();
+
+  const result = await run;
+  assert.equal(result.discarded, 1);
+  assert.deepEqual(harness.discardCalls, [2]);
+});
+
+test('duplicate cleanup keeps a copy loaded when the keeper closes', async () => {
+  const now = Date.now();
+  const tabs = [
+    makeTab({ id: 1, url: 'https://dup.test/', lastAccessed: now - 1 * MINUTE }),
+    makeTab({ id: 2, url: 'https://dup.test/', lastAccessed: now - 2 * MINUTE }),
+    makeTab({ id: 3, url: 'https://dup.test/', lastAccessed: now - 3 * MINUTE })
+  ];
+  const harness = createHarness({
+    tabs,
+    settings: { mode: 'smart' },
+    onDiscard: (id) => {
+      if (id === 2) {
+        const keeper = tabs.findIndex((tab) => tab.id === 1);
+        if (keeper >= 0) tabs.splice(keeper, 1);
+      }
+    }
+  });
+
+  const result = await harness.send({ type: 'SLEEP_DUPLICATES' });
+  assert.equal(result.discarded, 1);
+  assert.deepEqual(harness.discardCalls, [2]);
+});
+
 test('manifest requires the first Chrome version with Tab.lastAccessed', () => {
   assert.ok(
     Number(MANIFEST.minimum_chrome_version) >= 121,
