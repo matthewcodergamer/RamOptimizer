@@ -48,16 +48,13 @@ function render(data) {
   const { settings, memory, tabs, currentSite } = data;
 
   $('#powerToggle').setAttribute('aria-checked', String(settings.enabled));
-  $('#statusText').textContent = settings.enabled ? 'Automatic optimization is on' : 'Automatic optimization is off';
+  $('#statusTextLabel').textContent = settings.enabled ? 'Automatic optimization is on' : 'Automatic optimization is off';
+  document.body.classList.toggle('is-off', !settings.enabled);
 
   const pct = Math.min(100, Math.max(0, memory.usedPercent));
   $('#memoryPercent').textContent = `${Math.round(pct)}%`;
-  $('#memoryBar').style.width = `${pct}%`;
-  $('#memoryBar').style.background = memory.pressure === 'critical'
-    ? '#a13a32'
-    : memory.pressure === 'high'
-      ? '#9a5b13'
-      : '#157a46';
+  $('#memoryArc').style.strokeDashoffset = String(100 - pct);
+  document.body.dataset.pressure = memory.pressure;
   $('#memoryAvailable').textContent = `${bytesToGiB(memory.available)} available of ${bytesToGiB(memory.capacity)}`;
 
   const pressure = $('#pressureBadge');

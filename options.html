@@ -10,89 +10,175 @@
   <main class="settings-shell">
     <header class="page-header">
       <div class="brand-block">
-        <img src="icons/ram.svg" alt="" />
-        <div>
+        <span class="brand-mark">
+          <img src="icons/ram.svg" alt="" />
+        </span>
+        <div class="brand-copy">
+          <span class="eyebrow">Chrome extension</span>
           <h1>RamOptimizer</h1>
-          <p>Browser resource controls</p>
+          <p>Memory-aware tab management that stays out of your way.</p>
         </div>
       </div>
-      <span class="version">v1.0.0</span>
+      <div class="header-meta">
+        <span class="local-pill"><span class="status-dot" aria-hidden="true"></span> Local only</span>
+        <span class="version">v1.0.0</span>
+      </div>
     </header>
 
-    <section class="settings-section">
-      <div class="section-intro">
-        <h2>Automatic optimization</h2>
-        <p>RamOptimizer only unloads safe background tabs. Your tabs stay visible and Chrome reloads them when you return.</p>
-      </div>
-      <div class="setting-list">
-        <div class="setting-row">
-          <div>
-            <strong>Automatic optimization</strong>
-            <span>Check memory pressure every two minutes.</span>
+    <div class="settings-grid">
+      <div class="main-column">
+        <section class="card" aria-labelledby="optimizationTitle">
+          <div class="card-head">
+            <span class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/>
+                <circle cx="15" cy="7" r="2"/>
+                <circle cx="9" cy="12" r="2"/>
+                <circle cx="15" cy="17" r="2"/>
+              </svg>
+            </span>
+            <div class="card-heading">
+              <h2 id="optimizationTitle">Optimization</h2>
+              <p>Control how RamOptimizer responds to memory pressure.</p>
+            </div>
           </div>
-          <button id="enabledToggle" class="switch" type="button" role="switch" aria-checked="true"><span></span></button>
-        </div>
-        <div class="setting-row mode-row">
-          <div>
-            <strong>Optimization mode</strong>
-            <span id="modeSummary">Adaptive protection for everyday browsing.</span>
+          <div class="card-body setting-list">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <strong>Automatic optimization</strong>
+                <span>Check memory pressure every two minutes and unload safe background tabs.</span>
+              </div>
+              <button id="enabledToggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="Automatic optimization"><span></span></button>
+            </div>
+            <div class="setting-row mode-row">
+              <div class="setting-copy">
+                <strong>Optimization mode</strong>
+                <span id="modeSummary">Adaptive protection for everyday browsing.</span>
+              </div>
+              <div class="select-wrap">
+                <select id="modeSelect" aria-label="Optimization mode">
+                  <option value="balanced">Balanced</option>
+                  <option value="smart">Smart</option>
+                  <option value="maximum">Maximum Saver</option>
+                </select>
+                <span class="select-chevron" aria-hidden="true"></span>
+              </div>
+            </div>
           </div>
-          <select id="modeSelect" aria-label="Optimization mode">
-            <option value="balanced">Balanced</option>
-            <option value="smart">Smart</option>
-            <option value="maximum">Maximum Saver</option>
-          </select>
-        </div>
-      </div>
-    </section>
+        </section>
 
-    <section class="settings-section">
-      <div class="section-intro">
-        <h2>Protected websites</h2>
-        <p>Protected domains are never unloaded automatically or by Optimize Now.</p>
-      </div>
-      <div class="protected-box">
-        <form id="protectForm" class="protect-form">
-          <input id="hostInput" type="text" inputmode="url" autocomplete="off" placeholder="example.com" aria-label="Website hostname" />
-          <button type="submit">Add website</button>
-        </form>
-        <div id="protectedEmpty" class="empty-state">No websites are protected yet.</div>
-        <ul id="protectedList" class="protected-list"></ul>
-      </div>
-    </section>
-
-    <section class="settings-section">
-      <div class="section-intro">
-        <h2>Maintenance</h2>
-        <p>Run safe cleanup actions without closing your tabs.</p>
-      </div>
-      <div class="action-list">
-        <div class="action-row">
-          <div>
-            <strong>Sleep duplicate tabs</strong>
-            <span>Keep the most recently used copy active and unload older duplicates.</span>
+        <section class="card" aria-labelledby="protectedTitle">
+          <div class="card-head">
+            <span class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+                <path d="M12 3 5 6v5.5c0 4.1 2.8 7.4 7 9.5 4.2-2.1 7-5.4 7-9.5V6l-7-3Z"/>
+                <path d="m9.5 12 1.8 1.8 3.7-3.8" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <div class="card-heading">
+              <h2 id="protectedTitle">Protected websites</h2>
+              <p>These domains are never unloaded automatically or by Optimize Now.</p>
+            </div>
           </div>
-          <button id="duplicatesButton" class="secondary-button" type="button">Run</button>
-        </div>
-        <div class="action-row">
-          <div>
-            <strong>Optimization statistics</strong>
-            <span id="statsText">No tabs unloaded yet.</span>
+          <div class="card-body protected-box">
+            <form id="protectForm" class="protect-form">
+              <div class="input-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.5"/>
+                  <path d="M3.5 12h17M12 3.5c2.2 2.3 3.4 5.3 3.4 8.5S14.2 18.2 12 20.5C9.8 18.2 8.6 15.2 8.6 12S9.8 5.8 12 3.5Z"/>
+                </svg>
+                <input id="hostInput" type="text" inputmode="url" autocomplete="off" placeholder="example.com" aria-label="Website hostname" />
+              </div>
+              <button type="submit">Add website</button>
+            </form>
+            <div id="protectedEmpty" class="empty-state">
+              <span class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+                  <path d="M12 3 5 6v5.5c0 4.1 2.8 7.4 7 9.5 4.2-2.1 7-5.4 7-9.5V6l-7-3Z"/>
+                </svg>
+              </span>
+              <strong>No protected sites yet</strong>
+              <span>Add a domain to keep its tabs awake.</span>
+            </div>
+            <ul id="protectedList" class="protected-list"></ul>
           </div>
-          <button id="resetStatsButton" class="secondary-button" type="button">Reset</button>
-        </div>
-      </div>
-    </section>
+        </section>
 
-    <section class="settings-section privacy-section">
-      <div class="section-intro">
-        <h2>Privacy</h2>
-        <p>There is no account, server, telemetry SDK, or browsing-history upload. Settings stay in Chrome's local extension storage.</p>
+        <section class="card" aria-labelledby="maintenanceTitle">
+          <div class="card-head">
+            <span class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14.7 6.3a4.5 4.5 0 0 0-5.6 5.6L4 17v3h3l5.1-5.1a4.5 4.5 0 0 0 5.6-5.6l-2.4 2.4-2.7-2.7 2.1-2.7Z"/>
+              </svg>
+            </span>
+            <div class="card-heading">
+              <h2 id="maintenanceTitle">Maintenance</h2>
+              <p>Run safe cleanup actions and manage local statistics.</p>
+            </div>
+          </div>
+          <div class="card-body action-list">
+            <div class="action-row">
+              <div class="setting-copy">
+                <strong>Sleep duplicate tabs</strong>
+                <span>Keep the most recently used copy active and unload older duplicates.</span>
+              </div>
+              <button id="duplicatesButton" class="secondary-button" type="button">Run</button>
+            </div>
+            <div class="action-row">
+              <div class="setting-copy">
+                <strong>Optimization statistics</strong>
+                <span id="statsText">No tabs unloaded yet.</span>
+              </div>
+              <button id="resetStatsButton" class="ghost-button" type="button">Reset</button>
+            </div>
+          </div>
+        </section>
       </div>
-      <div class="privacy-note">
-        RamOptimizer requests tab metadata so it can determine which tabs are safe to unload. It does not inject scripts into websites or read page content.
-      </div>
-    </section>
+
+      <aside class="side-column">
+        <section class="card side-card" aria-labelledby="howTitle">
+          <div class="side-heading">
+            <span class="eyebrow">How it works</span>
+            <h2 id="howTitle">Quietly keeps Chrome responsive</h2>
+          </div>
+          <ol class="steps">
+            <li>
+              <span class="step-number">1</span>
+              <div>
+                <strong>Watch real pressure</strong>
+                <p>Reads physical memory every two minutes, not a simulated “RAM cleared” number.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-number">2</span>
+              <div>
+                <strong>Pick safely</strong>
+                <p>Scores inactive tabs by age, duplicates, and groups. Busy and protected tabs are skipped.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-number">3</span>
+              <div>
+                <strong>Unload, never close</strong>
+                <p>Tabs stay visible in the strip, and Chrome reloads them when you return.</p>
+              </div>
+            </li>
+          </ol>
+        </section>
+
+        <section class="card privacy-card" aria-labelledby="privacyTitle">
+          <span class="privacy-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+              <rect x="5" y="10" width="14" height="10" rx="2.5"/>
+              <path d="M8.5 10V7.5a3.5 3.5 0 1 1 7 0V10"/>
+            </svg>
+          </span>
+          <h2 id="privacyTitle">Private by design</h2>
+          <p>No account, server, telemetry SDK, or browsing-history upload. Settings stay in Chrome's local extension storage.</p>
+          <span class="privacy-foot">No page content is read, and no scripts are injected.</span>
+        </section>
+      </aside>
+    </div>
 
     <footer class="page-footer">
       <span id="saveStatus" role="status" aria-live="polite">Ready</span>

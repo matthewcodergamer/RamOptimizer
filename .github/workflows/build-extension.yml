@@ -45,6 +45,9 @@ jobs:
           node --check popup.js
           node --check options.js
 
+      - name: Run regression tests
+        run: npm test
+
       - name: Create clean extension package
         shell: bash
         run: |
