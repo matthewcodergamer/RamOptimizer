@@ -86,7 +86,7 @@ RamOptimizer has no host permissions and does not inject scripts into websites.
 
 ## Safety model
 
-A tab is excluded from optimization when it is active, pinned, audible, currently loading, already discarded, marked non-discardable by Chrome, not an HTTP(S) page, or matches a protected hostname. Tab state can change between scoring and discard, so each candidate is re-read immediately before unloading and failed candidates are skipped.
+A tab is excluded from optimization when it is active, pinned, audible, currently loading, already discarded, marked non-discardable by Chrome, not an HTTP(S) page, or matches a protected hostname. Tab state and settings can change between scoring and discard, so every candidate is re-read, checked against the current protection and age rules, and skipped if it no longer qualifies. Duplicate cleanup re-checks each copy the same way and keeps at least one loaded copy of every duplicated URL.
 
 ## Next useful additions
 
